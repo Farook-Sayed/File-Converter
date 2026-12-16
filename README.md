@@ -2,7 +2,7 @@
 
 File Converter converts files between formats on your own computer. Drop a file in, pick a format, and it does the rest. It reads what is *inside* a file to work out its type, so a file with the wrong name still converts.
 
-**[Download File Converter 1.0 for macOS](https://github.com/Farook-Sayed/UniversalConverter-Apps/releases/tag/v1.0)**: signed with a Developer ID and notarized by Apple. Unzip it and drag the app to Applications.
+**[Download File Converter 1.0.1 for macOS](https://github.com/Farook-Sayed/File-Converter/releases/tag/v1.0.1)**: signed with a Developer ID and notarized by Apple. Unzip it and drag the app to Applications.
 
 It comes as two native apps from one codebase:
 
@@ -10,7 +10,7 @@ It comes as two native apps from one codebase:
 |---|---|---|
 | Needs | A Mac with Apple silicon, macOS 14 or later | Windows 10 or 11, 64-bit |
 | Built with | Swift and SwiftUI | C# (.NET 10) and Avalonia |
-| Install | [Download the app](https://github.com/Farook-Sayed/UniversalConverter-Apps/releases/tag/v1.0), or build it (see below) | Build it from source (no download yet), see [`windows/`](windows/README.md) |
+| Install | [Download the app](https://github.com/Farook-Sayed/File-Converter/releases/tag/v1.0.1), or build it (see below) | Build it from source (no download yet), see [`windows/`](windows/README.md) |
 | Code | This folder, the Swift packages and `Sources/` | [`windows/`](windows/README.md) |
 | Guide | [GUIDE.md](GUIDE.md) | [windows/README.md](windows/README.md) |
 
@@ -89,7 +89,7 @@ file  →  detect by content  →  plan a route  →  run each step  →  result
 
 ### Get started
 
-1. **[Download the app](https://github.com/Farook-Sayed/UniversalConverter-Apps/releases/tag/v1.0)**, unzip it and drag it to Applications (or build it, see below).
+1. **[Download the app](https://github.com/Farook-Sayed/File-Converter/releases/tag/v1.0.1)**, unzip it and drag it to Applications (or build it, see below).
 2. **Open the app.** Pictures, Word and text documents, audio (WAV, M4A) and archives (ZIP, TAR) work straight away. They use tools that come with macOS, so there is nothing to install.
 3. **For more formats, open Settings → Tools** and click **Install** next to what you need, or **Install everything**. The app runs Homebrew for you and shows progress in the status bar.
 
