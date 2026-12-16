@@ -44,6 +44,25 @@ public struct ToolFeature: Identifiable, Sendable {
         URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".venvs/converter")
     }
 
+    /// Left inside the font environment when this app creates it. Without it the folder may be someone's own work,
+    /// so it is never deleted.
+    static let fontEnvironmentMarker = ".created-by-file-converter"
+
+    static func ownsFontEnvironment(_ environment: URL = fontEnvironment) -> Bool {
+        FileManager.default.fileExists(atPath: environment.appendingPathComponent(fontEnvironmentMarker).path)
+    }
+
+    /// Marks the folder as this app's own, but only when there was nothing in it before. Called before it is filled.
+    static func claimFontEnvironment(_ environment: URL = fontEnvironment) throws {
+        let files = FileManager.default
+        if files.fileExists(atPath: environment.path),
+           (try? files.contentsOfDirectory(atPath: environment.path))?.isEmpty != true {
+            return
+        }
+        try files.createDirectory(at: environment, withIntermediateDirectories: true)
+        try Data().write(to: environment.appendingPathComponent(fontEnvironmentMarker))
+    }
+
     /// The file Ollama keeps for the chosen code model. Its presence means that model is installed.
     public static var codeModelManifest: URL {
         CodeModels.manifestURL(for: CodeModels.selected)
@@ -266,6 +285,7 @@ public enum ToolInstaller {
         guard let python = tools.locate(["python3.12"]) else { throw ConversionError.toolNotFound("Python 3.12") }
         let environment = ToolFeature.fontEnvironment
         if !FileManager.default.isExecutableFile(atPath: environment.appendingPathComponent("bin/python").path) {
+            try ToolFeature.claimFontEnvironment(environment)
             try await run(python, ["-m", "venv", environment.path], named: "Python", log: log)
         }
         try await run(environment.appendingPathComponent("bin/pip"), ["install", "fonttools", "brotli"],

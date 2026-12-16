@@ -49,6 +49,14 @@ struct QueueRow: View {
                     .controlSize(.small)
             }
             .padding(.leading, 58)
+        } else if case .failed = item.lock, !item.isBusy {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.trianglebadge.exclamationmark.fill").foregroundStyle(.orange)
+                Spacer(minLength: 0)
+                Button("Try Again") { model.retryOpening(item.id) }
+                    .controlSize(.small)
+            }
+            .padding(.leading, 58)
         } else if item.isUnlocked && !item.isBusy {
             HStack(spacing: 8) {
                 Image(systemName: "lock.open.fill").foregroundStyle(.green)

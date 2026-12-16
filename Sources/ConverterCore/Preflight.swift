@@ -76,6 +76,19 @@ public enum Preflight {
         return result.filter { seen.insert($0.message).inserted }
     }
 
+    /// Why a conversion that has waited its turn can no longer start, or nil when it can. Tools, folders and files can
+    /// all change while a file waits, and a chosen format must then fail with a reason rather than change or stall.
+    public static func dispatchProblem(for file: DetectedFile, target: Route?, outputFolder: URL,
+                                       tools: ToolLocator, fontPython: URL?) -> String? {
+        let name = file.url.lastPathComponent
+        guard let target else { return "The format chosen for \(name) is no longer available. Choose a format again." }
+        guard FileManager.default.fileExists(atPath: file.url.path) else {
+            return "\(name) is no longer where it was added from."
+        }
+        return findings(for: file, target: target, outputFolder: outputFolder, tools: tools, fontPython: fontPython)
+            .first { $0.severity == .blocking }?.message
+    }
+
     // MARK: Rules
 
     /// Lost quality or detail when converting this source to this target. Nil when nothing is lost.
@@ -228,7 +241,7 @@ public enum Preflight {
     }
 
     public static func fileSize(_ url: URL) -> Int64 {
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)[.size] as? NSNumber)?.int64Value
         return size ?? 0
     }
 

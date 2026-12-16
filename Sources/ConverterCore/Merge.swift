@@ -76,6 +76,12 @@ public struct MergeGroup: Identifiable, Sendable {
 
 /// Finds what can be merged among the files in the queue.
 public enum MergePlanner {
+    /// The folder a merge is saved in: the one chosen in Settings, or that of the first file's original.
+    /// `originals` maps a file that is read, such as an unlocked copy of a PDF, to the file that was added.
+    public static func outputFolder(startingWith file: URL, originals: [URL: URL], chosen: URL?) -> URL {
+        chosen ?? (originals[file] ?? file).deletingLastPathComponent()
+    }
+
     public static let documentFormats: Set<String> = ["md", "txt", "html", "docx", "odt", "rtf"]
     public static let audioTargets = ["mp3", "wav", "flac", "m4a", "ogg"]
     public static let videoTargets = ["mp4", "mkv", "webm", "mov"]
@@ -105,7 +111,7 @@ public enum MergePlanner {
     }
 
     private static func target(_ id: String, engine: Engine) -> OutputFormat {
-        let label = FormatCatalog.displayName(ofFormat: id) ?? id.uppercased()
+        let label = id == "ogg" ? FormatCatalog.outputLabel(for: id) : FormatCatalog.displayName(ofFormat: id) ?? id.uppercased()
         return OutputFormat(id: id, label: label, fileExtension: id, engine: engine)
     }
 
@@ -281,8 +287,8 @@ extension Converter {
                 try Task.checkCancellation()
                 report("Reading \(index + 1) of \(files.count)", fraction: Double(index) / Double(files.count))
                 let part = workDir.appendingPathComponent("part-\(index).md")
-                try await execute("Pandoc", pandoc, ["--from", names[index], "--to", "markdown", "--wrap=none",
-                                                     "-o", part.path, file.url.path], log: &log)
+                try await self.pandoc(pandoc, ["--from", names[index], "--to", "markdown", "--wrap=none",
+                                               "-o", part.path, file.url.path], log: &log, notes: &notes)
                 sources.append(part)
             }
             notes.append("The files were different kinds, so they were joined as Markdown. Some layout may be lost.")
@@ -292,7 +298,7 @@ extension Converter {
         if ["html", "epub", "rtf"].contains(to) { arguments.append("--standalone") }
         arguments += sources.map(\.path)
         report("Joining")
-        try await execute("Pandoc", pandoc, arguments, log: &log)
+        try await self.pandoc(pandoc, arguments, log: &log, notes: &notes)
         return try requireOutput(output, tool: "Pandoc")
     }
 }
@@ -315,11 +321,7 @@ enum PDFMerger {
                 if source.isLocked {
                     throw ConversionError.unsupported("\(name) is password-protected. Enter its password in the file list first, then merge it.")
                 }
-                for number in 0..<source.pageCount {
-                    // A page is copied, because PDFKit pages belong to the document they came from.
-                    guard let page = source.page(at: number)?.copy() as? PDFPage else { continue }
-                    document.insert(page, at: document.pageCount)
-                }
+                try appendPages(of: source, named: name, to: document)
             } else {
                 try autoreleasepool {
                     let image: CGImage
@@ -340,6 +342,21 @@ enum PDFMerger {
             throw ConversionError.unsupported("The merged PDF could not be saved.")
         }
         return document.pageCount
+    }
+
+    /// Adds every page of a PDF. A page that cannot be read stops the merge, because a result that quietly lacks a
+    /// page looks complete.
+    static func appendPages(of source: PDFDocument, named name: String, to document: PDFDocument) throws {
+        guard source.pageCount > 0 else {
+            throw ConversionError.unsupported("\(name) has no pages that can be read, so nothing was merged.")
+        }
+        for number in 0..<source.pageCount {
+            // A page is copied, because PDFKit pages belong to the document they came from.
+            guard let page = source.page(at: number)?.copy() as? PDFPage else {
+                throw ConversionError.unsupported("Page \(number + 1) of \(name) could not be read, so nothing was merged.")
+            }
+            document.insert(page, at: document.pageCount)
+        }
     }
 
     /// One PDF page holding one picture. The picture goes in as a JPEG on white, which keeps the file small.

@@ -14,6 +14,8 @@ public struct RemovalPlan: Equatable, Sendable {
     public var installedElsewhere: [String] = []
     /// Programs of this group that another installed group still needs. They stay, so that group keeps working.
     public var keptForOthers: [String] = []
+    /// A font environment that is there but that this app cannot tell it created. It is left alone.
+    public var unownedFontEnvironment: String?
 
     public init(formulae: [String] = [], casks: [String] = [], models: [String] = [], fontEnvironment: Bool = false,
                 typeScript: Bool = false, installedElsewhere: [String] = []) {
@@ -39,16 +41,22 @@ public struct RemovalPlan: Equatable, Sendable {
         if !formulae.isEmpty { lines.append("Programs: " + formulae.joined(separator: ", ")) }
         if !casks.isEmpty { lines.append("Apps: " + casks.joined(separator: ", ")) }
         if !models.isEmpty { lines.append("Downloaded models: " + models.joined(separator: ", ")) }
-        if fontEnvironment { lines.append("The font tools environment") }
+        if fontEnvironment { lines.append("The font tools environment (\(Self.fontEnvironmentPath))") }
         if typeScript { lines.append("TypeScript") }
         return lines
     }
+
+    static var fontEnvironmentPath: String { (ToolFeature.fontEnvironment.path as NSString).abbreviatingWithTildeInPath }
 
     public var confirmation: String {
         var text = "This removes:\n" + items.map { "• " + $0 }.joined(separator: "\n")
         text += "\n\nIt also removes them for any other program that uses them, including ones you installed yourself. You can install them again from here."
         if touchesGeneralTools {
             text += "\n\nNode.js, Go, Rust and Python are general programming tools, so other software on this Mac may need them."
+        }
+        if let folder = unownedFontEnvironment {
+            text += "\n\nNot removed: \(folder), because File Converter cannot tell that it created it. Delete it yourself if you no longer need it."
+            if formulae.contains("python@3.12") { text += " It stops working without Python 3.12." }
         }
         if !keptForOthers.isEmpty {
             text += "\n\nNot removed, because another group you installed needs them: " + keptForOthers.joined(separator: ", ") + "."
@@ -65,7 +73,8 @@ extension ToolInstaller {
     /// Works out what removing a feature would take away. `brewFormulae` and `brewCasks` are what Homebrew has installed.
     public static func removalPlan(for feature: ToolFeature, brewFormulae: Set<String>, brewCasks: Set<String>,
                                    downloadedModels: [String], fontEnvironmentExists: Bool,
-                                   typeScriptInstalled: Bool, neededByOthers: Set<String> = []) -> RemovalPlan {
+                                   typeScriptInstalled: Bool, fontEnvironmentOwned: Bool = false,
+                                   neededByOthers: Set<String> = []) -> RemovalPlan {
         var plan = RemovalPlan()
         for formula in feature.formulae {
             if neededByOthers.contains(formula) { plan.keptForOthers.append(formula) }
@@ -75,7 +84,9 @@ extension ToolInstaller {
             if brewCasks.contains(cask) { plan.casks.append(cask) } else { plan.installedElsewhere.append(cask) }
         }
         if feature.extraSteps.contains(.codeModel) { plan.models = downloadedModels }
-        plan.fontEnvironment = feature.extraSteps.contains(.fontEnvironment) && fontEnvironmentExists
+        if feature.extraSteps.contains(.fontEnvironment) && fontEnvironmentExists {
+            if fontEnvironmentOwned { plan.fontEnvironment = true } else { plan.unownedFontEnvironment = RemovalPlan.fontEnvironmentPath }
+        }
         plan.typeScript = feature.extraSteps.contains(.typeScript) && typeScriptInstalled
         return plan
     }
@@ -90,7 +101,8 @@ extension ToolInstaller {
             for: feature, brewFormulae: formulae, brewCasks: casks,
             downloadedModels: CodeModels.catalog.filter(\.isInstalled).map(\.name),
             fontEnvironmentExists: FileManager.default.fileExists(atPath: ToolFeature.fontEnvironment.path),
-            typeScriptInstalled: tools.locate(["tsc"]) != nil, neededByOthers: neededByOthers)
+            typeScriptInstalled: tools.locate(["tsc"]) != nil,
+            fontEnvironmentOwned: ToolFeature.ownsFontEnvironment(), neededByOthers: neededByOthers)
     }
 
     private static func brewNames(_ tools: ToolLocator, _ arguments: [String]) async -> Set<String> {
@@ -104,6 +116,7 @@ extension ToolInstaller {
     /// a program that another installed program needs, and that message is passed on.
     public static func uninstall(_ feature: ToolFeature, tools: ToolLocator, plan: RemovalPlan,
                                  coordinator: InstallCoordinator = .shared,
+                                 fontEnvironment: URL = ToolFeature.fontEnvironment,
                                  progress: @escaping @Sendable (String) -> Void) async throws -> [String] {
         let log = InstallLog()
 
@@ -117,10 +130,11 @@ extension ToolInstaller {
             progress("Removing TypeScript…")
             try await run(npm, ["uninstall", "-g", "typescript"], named: "npm", log: log)
         }
-        if plan.fontEnvironment {
+        // Checked again here, because this is the step that deletes a folder.
+        if plan.fontEnvironment && ToolFeature.ownsFontEnvironment(fontEnvironment) {
             progress("Removing the font tools…")
-            log.add("removed \(ToolFeature.fontEnvironment.path)")
-            try FileManager.default.removeItem(at: ToolFeature.fontEnvironment)
+            log.add("removed \(fontEnvironment.path)")
+            try FileManager.default.removeItem(at: fontEnvironment)
         }
         if !plan.formulae.isEmpty || !plan.casks.isEmpty {
             guard let brew = tools.locate(["brew"]) else {

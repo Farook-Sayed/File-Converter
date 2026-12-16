@@ -62,8 +62,9 @@ public enum FileSize {
         case "b", "bytes", "byte": multiplier = 1
         default: return nil
         }
-        let bytes = Int((value * multiplier).rounded())
-        return bytes > 0 ? bytes : nil
+        // A pasted number can be larger than any file size. That is not a size, and must not stop the app.
+        guard let bytes = Int(exactly: (value * multiplier).rounded()), bytes > 0 else { return nil }
+        return bytes
     }
 
     /// A size in the style Finder uses, such as "2.1 MB".

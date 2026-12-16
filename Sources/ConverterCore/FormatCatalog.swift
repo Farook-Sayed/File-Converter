@@ -122,7 +122,7 @@ public enum FormatCatalog {
 
     // MARK: Target groups
 
-    private static let videoTargets = ["mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "3gp", "gif", "mp3", "wav"]
+    private static let videoTargets = ["mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "3gp", "gif", "mp3", "wav", "flac", "m4a", "ogg"]
     private static let audioTargets = ["mp3", "wav", "flac", "m4a", "ogg"]
     private static let rasterTargets = ["png", "jpg", "webp", "gif", "bmp", "tiff", "avif", "heic", "pdf"]
     private static let vectorTargets = ["png", "jpg", "pdf"]
@@ -146,7 +146,7 @@ public enum FormatCatalog {
     private static let labels: [String: String] = [
         "mp4": "MP4 video", "mkv": "Matroska video", "webm": "WebM video", "avi": "AVI video",
         "mov": "QuickTime movie", "gif": "Animated GIF", "mp3": "MP3 audio", "wav": "WAV audio",
-        "flac": "FLAC audio", "m4a": "M4A audio", "ogg": "Ogg Vorbis audio", "png": "PNG image",
+        "flac": "FLAC audio", "m4a": "M4A audio", "ogg": "Ogg audio", "png": "PNG image",
         "jpg": "JPEG image", "webp": "WebP image", "bmp": "BMP image", "tiff": "TIFF image",
         "pdf": "PDF document", "docx": "Word document (.docx)", "odt": "OpenDocument text (.odt)",
         "rtf": "Rich Text (.rtf)", "html": "Web page (.html)", "txt": "Plain text (.txt)",
@@ -220,6 +220,12 @@ public enum FormatCatalog {
         }
     }
 
+    /// The name of a format that is about to be made. It can be more exact than the name of a file that is read:
+    /// Ogg files this app writes hold Opus sound, but one that is added may hold Vorbis.
+    static func outputLabel(for id: String) -> String {
+        id == "ogg" ? "Ogg Opus audio" : labels[id] ?? id.uppercased()
+    }
+
     /// A short, plain name for a format, such as "Word document" or "PNG image". Nil when there is none.
     public static func displayName(ofFormat id: String) -> String? {
         if let code = codeLanguage(forID: id) { return "\(code.label) source code" }
@@ -274,7 +280,7 @@ public enum FormatCatalog {
             if let code = codeLanguage(forID: target) {
                 label = code.label
             } else {
-                label = labels[target] ?? target.uppercased()
+                label = outputLabel(for: target)
             }
             return OutputFormat(id: target, label: label, fileExtension: extensionFor(target), engine: engine)
         }

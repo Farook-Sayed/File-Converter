@@ -101,6 +101,8 @@ final class AppModel {
         case needsPassword
         /// Opened. This is the copy without protection that conversions read.
         case unlocked(URL)
+        /// It can be opened, but the copy could not be made. The text says why.
+        case failed(String)
     }
 
     struct Item: Identifiable {
@@ -194,6 +196,8 @@ final class AppModel {
 
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var waiting: [UUID] = []
+    /// Where each waiting file is to be saved, as it was when Convert was chosen.
+    private var queuedFolders: [UUID: URL] = [:]
     /// How many formats each kind of file could become with every tool installed. It never changes while the app runs.
     @ObservationIgnored private var allTargetCounts: [String: Int] = [:]
     /// How many conversions run at once. It follows this Mac's processor cores.
@@ -324,6 +328,8 @@ final class AppModel {
                 findings.append(Finding(severity: .blocking, message: "Checking whether this PDF has a password…"))
             case .needsPassword:
                 findings.append(Finding(severity: .blocking, message: "This PDF has a password. Enter it to open the file."))
+            case .failed(let message):
+                findings.append(Finding(severity: .blocking, message: message))
             default:
                 if let target = items[index].selectedTarget {
                     findings = Preflight.findings(for: file, target: target,
@@ -353,10 +359,21 @@ final class AppModel {
         return count
     }
 
+    /// The Settings folder for results was changed, so what blocks each file may have changed too.
+    func outputFolderChanged() { refreshFindings() }
+
     /// Recalculates the format menus, for example after a tool is installed. A chosen format is kept if it still exists.
     func rebuildTargets() {
         for index in items.indices {
-            let targets = FormatCatalog.targets(for: items[index].file, available: usable)
+            var targets = FormatCatalog.targets(for: items[index].file, available: usable)
+            // A file that is waiting or converting keeps the route it was started with, even if its tool has gone.
+            if items[index].isBusy, let chosen = items[index].selectedTarget {
+                if let same = targets.firstIndex(where: { $0.id == chosen.id }) {
+                    targets[same] = chosen
+                } else {
+                    targets.append(chosen)
+                }
+            }
             items[index].targets = targets
             if !targets.contains(where: { $0.id == items[index].selectedTargetID }) {
                 items[index].selectedTargetID = targets.first?.id
@@ -378,6 +395,7 @@ final class AppModel {
         items[index].phase = .queued
         items[index].log = []
         items[index].notes = []
+        queuedFolders[id] = outputDirectory(for: items[index].file.url)
         waiting.append(id)
         startWaiting()
     }
@@ -389,14 +407,21 @@ final class AppModel {
     }
 
     private func start(_ id: UUID) {
-        guard let index = items.firstIndex(where: { $0.id == id }),
-              items[index].phase == .queued,
-              let target = items[index].selectedTarget else { return }
+        let queuedFolder = queuedFolders.removeValue(forKey: id)
+        guard let index = items.firstIndex(where: { $0.id == id }), items[index].phase == .queued else { return }
         let file = items[index].effectiveFile
+        let folder = queuedFolder ?? outputDirectory(for: items[index].file.url)
+        let locator = ToolLocator()
+        if let problem = Preflight.dispatchProblem(for: file, target: items[index].selectedTarget, outputFolder: folder,
+                                                   tools: locator, fontPython: Converter.fontPython(tools: locator)) {
+            items[index].phase = .failed(problem)
+            return
+        }
+        guard let target = items[index].selectedTarget else { return }
         items[index].phase = .converting
         runningIDs.insert(id)
         let request = ConversionRequest(input: file, route: target,
-                                        outputDirectory: outputDirectory(for: items[index].file.url),
+                                        outputDirectory: folder,
                                         pdfCompression: items[index].compressionValue ?? .medium,
                                         imageAdjustments: items[index].imageEdits.adjustments ?? .unchanged)
         let converter = Converter(ollama: OllamaClient(model: AppSettings.ollamaModel),
@@ -454,6 +479,8 @@ final class AppModel {
         case .needsPassword:
             items[index].lock = .needsPassword
             isAskingForPassword = true
+        case .failed(let message):
+            items[index].lock = .failed(message)
         }
         refreshFindings(only: id)
     }
@@ -465,22 +492,31 @@ final class AppModel {
         let results = await Task.detached {
             waiting.map { ($0.0, PDFUnlocker.open($0.1, password: password)) }
         }.value
-        var opened = 0
+        // A password that fits is remembered even when the copy could not be saved, so Try Again can use it.
+        var accepted = 0
         for (id, result) in results {
             guard let result else { continue }
             finishOpening(id, result)
-            opened += 1
+            accepted += 1
         }
-        if opened > 0 && !typedPasswords.contains(password) { typedPasswords.append(password) }
+        if accepted > 0 && !typedPasswords.contains(password) { typedPasswords.append(password) }
         let remaining = lockedCount
         if remaining == 0 {
             passwordMessage = nil
             isAskingForPassword = false
-        } else if opened == 0 {
+        } else if accepted == 0 {
             passwordMessage = "That password does not open \(remaining == 1 ? "this PDF" : "these PDFs")."
         } else {
-            passwordMessage = "That password opened \(opened) of \(waiting.count). Enter the password for the other \(remaining)."
+            passwordMessage = "That password opened \(accepted) of \(waiting.count). Enter the password for the other \(remaining)."
         }
+    }
+
+    /// Tries again to make the copy of a PDF, for example after disk space was freed.
+    func retryOpening(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }), case .failed = items[index].lock else { return }
+        items[index].lock = .checking
+        refreshFindings(only: id)
+        openPDF(id)
     }
 
     func askForPassword() {
@@ -528,10 +564,12 @@ final class AppModel {
     /// A merge window for the files in the queue, or nil when nothing can be merged.
     func makeMergeSession() -> MergeSession? {
         let groups = mergeGroups
-        guard let first = groups.first?.files.first else { return nil }
+        guard !groups.isEmpty else { return nil }
         // An unlocked copy lives in a temporary folder, so the result goes next to the original instead.
-        let original = items.first { $0.effectiveFile.url == first.url }?.file.url ?? first.url
-        return MergeSession(groups: groups, outputFolder: outputDirectory(for: original))
+        let originals = Dictionary(items.map { ($0.effectiveFile.url, $0.file.url) }, uniquingKeysWith: { first, _ in first })
+        return MergeSession(groups: groups) { file in
+            MergePlanner.outputFolder(startingWith: file.url, originals: originals, chosen: AppSettings.outputFolder)
+        }
     }
 
     /// Converts every file that has a format chosen and is not already done.
@@ -670,7 +708,11 @@ final class AppModel {
     }
 
     /// Says why a group cannot be removed, when none of it was installed by Homebrew.
-    func noteNotRemovable(_ state: FeatureState) {
+    func noteNotRemovable(_ state: FeatureState, plan: RemovalPlan) {
+        if let folder = plan.unownedFontEnvironment {
+            addToolNotice("File Converter cannot tell that it created \(folder), so it leaves it alone. Delete that folder yourself if you no longer need it.")
+            return
+        }
         addToolNotice("\(state.feature.title) was not installed by Homebrew, so File Converter cannot remove it. Remove it the way you installed it.")
     }
 

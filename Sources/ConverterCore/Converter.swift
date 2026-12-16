@@ -132,12 +132,20 @@ public struct Converter: Sendable {
         try Task.checkCancellation()
         let finalTarget = request.route.target
         // Java needs the public class name to match the file name, so the name must be a legal identifier.
-        let finalStem = finalTarget.id == "java"
-            ? FormatCatalog.javaClassName(from: FileNames.stem(request.input.url))
-            : FileNames.stem(request.input.url)
+        var finalStem = FileNames.stem(request.input.url)
+        var notes: [String] = []
+        var javaName: String?
+        if finalTarget.id == "java" {
+            let wanted = FormatCatalog.javaClassName(from: finalStem)
+            finalStem = JavaNames.reserve(wanted, in: request.outputDirectory)
+            javaName = finalStem
+            if finalStem != wanted {
+                notes.append("\(wanted).java already exists, so the class is named \(finalStem). A Java class and its file must share a name.")
+            }
+        }
+        defer { if let javaName { JavaNames.release(javaName, in: request.outputDirectory) } }
 
         var log: [String] = []
-        var notes: [String] = []
         var validation: ValidationResult?
         var current = request.input
         let stepCount = request.route.steps.count
@@ -212,7 +220,7 @@ public struct Converter: Sendable {
             return (try await runLibreOffice(input: input, target: target, stem: stem, workDir: workDir,
                                              log: &log), nil)
         case .pandoc:
-            return (try await runPandoc(input: input, target: target, workDir: workDir, log: &log), nil)
+            return (try await runPandoc(input: input, target: target, workDir: workDir, log: &log, notes: &notes), nil)
         case .fonttools:
             return (try await runFonts(input: input, target: target, workDir: workDir, log: &log), nil)
         case .poppler:
@@ -379,7 +387,7 @@ public struct Converter: Sendable {
     }
 
     private func runPandoc(input: DetectedFile, target: OutputFormat, workDir: URL,
-                           log: inout [String]) async throws -> URL {
+                           log: inout [String], notes: inout [String]) async throws -> URL {
         guard let tool = tools.locate(["pandoc"]) else { throw ConversionError.toolNotFound("Pandoc") }
         guard let from = FormatCatalog.pandocName(input.formatID, input: true),
               let to = FormatCatalog.pandocName(target.id, input: false) else {
@@ -390,13 +398,26 @@ public struct Converter: Sendable {
         // Without --standalone, Pandoc writes a fragment that is not a complete RTF or HTML file.
         if to == "html" || to == "epub" || to == "rtf" { args.append("--standalone") }
         args.append(input.url.path)
-        log.append("pandoc \(args.joined(separator: " "))")
-        let result = try await ProcessRunner.run(tool, arguments: args)
+        try await pandoc(tool, args, log: &log, notes: &notes)
+        return try requireOutput(output, tool: "Pandoc")
+    }
+
+    static let linkedContentNote = "Some pictures or other content could not be included. File Converter reads only the files you choose, so links to other files and web pages are not followed."
+
+    /// Every Pandoc run goes through here. A document can point at other files on this Mac and at web addresses, and
+    /// Pandoc would fetch them into the result. `--sandbox` lets it read only the files named in the arguments.
+    /// Content held inside the file itself, such as the pictures in a Word document, is not affected.
+    func pandoc(_ tool: URL, _ arguments: [String], log: inout [String], notes: inout [String]) async throws {
+        let arguments = ["--sandbox"] + arguments
+        log.append("pandoc \(arguments.joined(separator: " "))")
+        let result = try await ProcessRunner.run(tool, arguments: arguments)
         guard result.exitCode == 0 else {
             throw ConversionError.toolFailed(tool: "Pandoc", exitCode: result.exitCode,
                                              message: Self.lastLines(result.stderr))
         }
-        return try requireOutput(output, tool: "Pandoc")
+        if result.stderr.contains("Could not fetch resource"), !notes.contains(Self.linkedContentNote) {
+            notes.append(Self.linkedContentNote)
+        }
     }
 
     private func runCodeTranslation(input: DetectedFile, target: OutputFormat, stem: String,
@@ -565,7 +586,7 @@ public struct Converter: Sendable {
         let originalSize = Int(Preflight.fileSize(input.url))
         let kept = workDir.appendingPathComponent("out.pdf")
         func keepOriginal() throws -> URL {
-            try FileManager.default.copyItem(at: input.url, to: kept)
+            try FileManager.default.copyItem(at: input.url.resolvingSymlinksInPath(), to: kept)
             return kept
         }
 
@@ -869,6 +890,36 @@ public struct Converter: Sendable {
             .filter { !$0.isEmpty }
             .suffix(count)
             .joined(separator: "\n")
+    }
+}
+
+/// Java needs a public class and its file to share a name, so the usual "Hello (2).java" would not compile. A free
+/// name is picked before translating, and held until the file is saved, so two conversions cannot take the same one.
+enum JavaNames {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var held: Set<String> = []
+
+    /// Names are compared without case, as the Mac's file system usually does.
+    private static func key(_ name: String, _ directory: URL) -> String {
+        directory.standardizedFileURL.path + "/" + name.lowercased()
+    }
+
+    static func reserve(_ wanted: String, in directory: URL) -> String {
+        lock.lock(); defer { lock.unlock() }
+        var name = wanted
+        var counter = 2
+        while FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(name).java").path)
+                || held.contains(key(name, directory)) {
+            name = "\(wanted)\(counter)"
+            counter += 1
+        }
+        held.insert(key(name, directory))
+        return name
+    }
+
+    static func release(_ name: String, in directory: URL) {
+        lock.lock(); defer { lock.unlock() }
+        held.remove(key(name, directory))
     }
 }
 

@@ -81,6 +81,20 @@ extension FormatCatalog {
         routes(fromFormat: source.formatID, category: source.category, available: available)
     }
 
+    /// The route for a format typed by name, such as "pdf" or "m4a", using only the tools in `available`.
+    /// Throws with a message that says whether an optional tool would help.
+    public static func route(for source: DetectedFile, named format: String,
+                             available: (Engine) -> Bool) throws -> Route {
+        let wanted = format.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        func matches(_ route: Route) -> Bool { route.id == wanted || route.fileExtension == wanted }
+        if let route = targets(for: source, available: available).first(where: matches) { return route }
+        let name = source.url.lastPathComponent
+        if targets(for: source).contains(where: matches) {
+            throw ConversionError.unsupported("Converting \(name) to \(wanted) needs an optional tool. Add it in File Converter, under Settings, Tools.")
+        }
+        throw ConversionError.unsupported("File Converter cannot convert \(name) to \(format).")
+    }
+
     static func routes(fromFormat formatID: String, category sourceCategory: MediaCategory,
                        available: (Engine) -> Bool) -> [Route] {
         var found: [String: Route] = [:]

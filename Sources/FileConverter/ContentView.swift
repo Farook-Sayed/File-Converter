@@ -50,7 +50,9 @@ struct ContentView: View {
             }
             .listStyle(.inset)
             .onDeleteCommand {
-                model.remove(selection.isEmpty ? Set(model.items.filter { !$0.isBusy }.map(\.id)) : selection)
+                // A file that is waiting or converting is not removed from the keyboard, the same as from the menu.
+                let chosen = model.items.filter { (selection.isEmpty || selection.contains($0.id)) && !$0.isBusy }
+                model.remove(Set(chosen.map(\.id)))
                 selection = []
             }
         } else {

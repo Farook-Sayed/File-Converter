@@ -68,40 +68,42 @@ public enum PDFUnlocker {
         case unlocked(copy: URL, password: String?)
         /// A password is needed, and none of the passwords tried fits.
         case needsPassword
+        /// The PDF opens, but the copy without protection could not be made, for example because the disk is full.
+        case failed(String)
     }
 
     /// Opens a PDF for the queue. A PDF that only has restrictions is opened at once. For a PDF with a password, the
     /// passwords already typed for other files are tried first, so one password can open many files.
     /// The unlocked copy goes in a temporary folder with the same file name as the original.
-    public static func open(_ url: URL, trying passwords: [String]) -> Opened {
+    public static func open(_ url: URL, trying passwords: [String],
+                            workDirectory: URL = FileManager.default.temporaryDirectory) -> Opened {
         switch protection(of: url) {
         case .none:
             return .notProtected
         case .restricted:
-            return writeCopy(of: url, password: "") ?? .needsPassword
+            return writeCopy(of: url, password: "", in: workDirectory)
         case .needsPassword:
-            for password in passwords where accepts(password, for: url) {
-                if let opened = writeCopy(of: url, password: password) { return opened }
-            }
-            return .needsPassword
+            guard let password = passwords.first(where: { accepts($0, for: url) }) else { return .needsPassword }
+            return writeCopy(of: url, password: password, in: workDirectory)
         }
     }
 
     /// Tries one password. Returns nil when it does not open the PDF.
-    public static func open(_ url: URL, password: String) -> Opened? {
+    public static func open(_ url: URL, password: String,
+                            workDirectory: URL = FileManager.default.temporaryDirectory) -> Opened? {
         guard accepts(password, for: url) else { return nil }
-        return writeCopy(of: url, password: password)
+        return writeCopy(of: url, password: password, in: workDirectory)
     }
 
-    private static func writeCopy(of url: URL, password: String) -> Opened? {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fc-work-unlocked-\(UUID().uuidString)")
+    private static func writeCopy(of url: URL, password: String, in workDirectory: URL) -> Opened {
+        let folder = workDirectory.appendingPathComponent("fc-work-unlocked-\(UUID().uuidString)")
         let copy = folder.appendingPathComponent(url.lastPathComponent)
         do {
             try writeUnlocked(url, password: password, to: copy)
             return .unlocked(copy: copy, password: password.isEmpty ? nil : password)
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            return nil
+            return .failed("\(url.lastPathComponent) could not be prepared. \(error.localizedDescription)")
         }
     }
 }

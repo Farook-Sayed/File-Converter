@@ -91,17 +91,17 @@ public enum ProcessRunner {
     private static func streamLines(from file: URL, emit: @Sendable (String) -> Void) async {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return }
         defer { try? handle.close() }
-        var pending = ""
+        // Lines are cut as bytes and decoded only when whole, so a character that is split between two reads stays intact.
+        var pending = Data()
         func flush(final: Bool) {
-            let data = (try? handle.readToEnd()) ?? Data()
-            pending += String(decoding: data, as: UTF8.self)
-            var lines = pending.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            pending = lines.removeLast()
+            pending.append((try? handle.readToEnd()) ?? Data())
+            var lines = pending.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            pending = Data(lines.removeLast())
             if final, !pending.isEmpty {
                 lines.append(pending)
-                pending = ""
+                pending = Data()
             }
-            for line in lines where !line.isEmpty { emit(line) }
+            for line in lines where !line.isEmpty { emit(String(decoding: line, as: UTF8.self)) }
         }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -134,6 +134,9 @@ public enum ProcessRunner {
 
 /// Gives the cancellation handler and the timeout a way to stop a running process.
 final class ProcessBox: @unchecked Sendable {
+    /// How long a program that was asked to stop has before it is stopped by force.
+    static let killGrace: TimeInterval = 5
+
     private let process: Process
     private let lock = NSLock()
     private var _timedOut = false
@@ -150,11 +153,18 @@ final class ProcessBox: @unchecked Sendable {
         return _timedOut
     }
 
-    /// Stops this process now, whichever thread asks.
-    func terminateNow() { terminateIfRunning() }
+    var isRunning: Bool { process.isRunning }
 
+    /// Asks the process to stop. One that ignores the request is stopped by force a few seconds later, so that
+    /// cancelling and the time limit always end.
     func terminateIfRunning() {
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) { [self] in forceStop() }
+    }
+
+    func forceStop() {
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
 
     /// Stops the process and remembers that the time limit, not the user, was the reason.
@@ -163,19 +173,24 @@ final class ProcessBox: @unchecked Sendable {
         lock.lock()
         _timedOut = true
         lock.unlock()
-        process.terminate()
+        terminateIfRunning()
     }
 }
 
 /// Every process that is running, so the app can stop them all at once when it quits.
 /// Cancelling a task stops its process a moment later, which is too late when the app is exiting.
 enum ProcessRegistry {
+    /// A weak reference: taking it either gives a wrapper that stays alive while it is used, or nothing.
+    private struct Entry { weak var box: ProcessBox? }
+
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var boxes: [ObjectIdentifier: Unmanaged<ProcessBox>] = [:]
+    nonisolated(unsafe) private static var boxes: [ObjectIdentifier: Entry] = [:]
+    /// How long quitting waits for programs to stop before they are stopped by force.
+    private static let quitGrace: TimeInterval = 1
 
     static func add(_ box: ProcessBox) {
         lock.lock(); defer { lock.unlock() }
-        boxes[ObjectIdentifier(box)] = Unmanaged.passUnretained(box)
+        boxes[ObjectIdentifier(box)] = Entry(box: box)
     }
 
     static func remove(_ box: ProcessBox) {
@@ -183,11 +198,19 @@ enum ProcessRegistry {
         boxes[ObjectIdentifier(box)] = nil
     }
 
+    /// The wrappers that are still alive. The caller releases them after the lock is free.
+    static func live() -> [ProcessBox] {
+        lock.lock(); defer { lock.unlock() }
+        return boxes.values.compactMap(\.box)
+    }
+
     static func terminateAll() {
-        lock.lock()
-        let running = boxes.values.map { $0.takeUnretainedValue() }
-        lock.unlock()
-        for box in running { box.terminateNow() }
+        let running = live()
+        for box in running { box.terminateIfRunning() }
+        // The app is about to exit, so the force stop cannot be left to a timer.
+        let deadline = Date().addingTimeInterval(quitGrace)
+        while Date() < deadline, running.contains(where: \.isRunning) { Thread.sleep(forTimeInterval: 0.02) }
+        for box in running { box.forceStop() }
     }
 }
 

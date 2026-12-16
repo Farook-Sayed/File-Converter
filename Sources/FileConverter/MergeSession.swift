@@ -23,9 +23,11 @@ final class MergeSession: Identifiable {
     var name = "Merged"
     private(set) var state: State = .setup
     private var task: Task<Void, Never>?
-    private let outputFolder: URL
+    /// Where a merge that starts with this file is saved. It is asked when the merge starts, because the kind, the
+    /// order and the list can all change while the window is open.
+    private let outputFolder: (DetectedFile) -> URL
 
-    init(groups: [MergeGroup], outputFolder: URL) {
+    init(groups: [MergeGroup], outputFolder: @escaping (DetectedFile) -> URL) {
         precondition(!groups.isEmpty, "a merge needs a group")
         self.groups = groups
         self.outputFolder = outputFolder
@@ -35,6 +37,9 @@ final class MergeSession: Identifiable {
     }
 
     var group: MergeGroup { groups.first { $0.kind == kind } ?? groups[0] }
+    /// The folder the merged file will be saved in.
+    var destination: URL? { files.first.map(outputFolder) }
+
     var target: OutputFormat? { group.targets.first { $0.id == targetID } ?? group.targets.first }
 
     /// The tool the chosen merge needs, when it is not installed.
@@ -81,9 +86,9 @@ final class MergeSession: Identifiable {
     }
 
     func start() {
-        guard canStart, let target else { return }
+        guard canStart, let target, let folder = destination else { return }
         state = .running(nil)
-        let request = MergeRequest(kind: kind, inputs: files, target: target, outputDirectory: outputFolder,
+        let request = MergeRequest(kind: kind, inputs: files, target: target, outputDirectory: folder,
                                    name: name.trimmingCharacters(in: .whitespaces), pageSize: pageSize)
         let converter = Converter(progress: { [weak self] update in
             Task { @MainActor in

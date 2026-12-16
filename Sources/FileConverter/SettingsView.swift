@@ -44,6 +44,8 @@ struct SettingsView: View {
             model.refreshTools()
             model.rebuildTargets()
         }
+        // A row that was blocked because its folder could not be written is checked against the new folder.
+        .onChange(of: outputFolder) { model.outputFolderChanged() }
     }
 
     private var general: some View {
@@ -206,7 +208,7 @@ struct FeatureRow: View {
                         Task {
                             let found = await model.removalPlan(state)
                             if found.isEmpty {
-                                model.noteNotRemovable(state)
+                                model.noteNotRemovable(state, plan: found)
                             } else {
                                 plan = found
                                 askingToRemove = true

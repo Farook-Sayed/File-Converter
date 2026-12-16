@@ -480,7 +480,7 @@ extension Converter {
         let onlyCompressing = input.formatID == target.id && !adjustments.changesPicture && adjustments.keepMetadata
         func keepOriginal(_ note: String) throws -> URL {
             notes.append(note)
-            try FileManager.default.copyItem(at: input.url, to: output)
+            try FileManager.default.copyItem(at: input.url.resolvingSymlinksInPath(), to: output)
             return output
         }
 

@@ -97,7 +97,7 @@ When the list has two or more files of the same kind, a **Merge** button appears
 - **Pictures and PDFs → one PDF.** Mixed pictures and PDFs are fine. Each picture becomes a page, and every page of each PDF is kept. Pictures go on A4 or US Letter pages, turned to fit a wide picture, or each page takes the size of its picture. This needs nothing to install.
 - **Audio → one audio file** (MP3, WAV, FLAC, M4A or Ogg), even when the files differ in format or sample rate. Needs FFmpeg.
 - **Videos → one video** (MP4, MKV, WebM or MOV), scaled to the first video's size. Needs FFmpeg. If one video has no sound, the merged video has none, and the app says so.
-- **Documents → one document.** Markdown, text, HTML, Word, OpenDocument and RTF files become one Word, Markdown, text, HTML, RTF or EPUB file. Needs Pandoc. Files of different kinds are joined as Markdown, so some layout may be lost.
+- **Documents → one document.** Markdown, text, HTML, Word, OpenDocument and RTF files become one Word, Markdown, text, HTML, RTF or EPUB file. Needs Pandoc. Files of different kinds are joined as Markdown, so some layout, and pictures held inside the files, may be lost.
 
 Drag a file, or use the arrows, to change the order. Leave a file out with the ✕ (a merge needs at least two). A password-protected PDF or a picture that cannot be read stops the merge with a message that names the file. Merging does not change the files in the list, and the result never replaces an existing file.
 
@@ -105,7 +105,7 @@ Drag a file, or use the arrows, to change the order. Leave a file out with the �
 
 | From | To |
 |---|---|
-| Video (MP4, MKV, WebM, AVI, MOV, WMV, FLV, 3GP, M2TS, MPG, VOB) | MP4, MKV, WebM, AVI, MOV, WMV, FLV, 3GP, GIF, MP3, WAV |
+| Video (MP4, MKV, WebM, AVI, MOV, WMV, FLV, 3GP, M2TS, MPG, VOB) | MP4, MKV, WebM, AVI, MOV, WMV, FLV, 3GP, GIF, MP3, WAV, FLAC, M4A, OGG |
 | Subtitles (SRT, VTT, ASS) | The other two subtitle formats |
 | Fonts (TTF, OTF, WOFF, WOFF2) | TTF and OTF are converted to WOFF or WOFF2, and back. A TrueType font cannot be saved as OTF, and an OpenType font cannot be saved as TTF. The app says so. |
 | Jupyter notebooks (IPYNB) | DOCX, HTML, Markdown, TXT, RTF, EPUB |
@@ -181,7 +181,11 @@ The matrix takes several minutes. Its report is `build/matrix-report.txt`.
 
 ## 9. Known limits
 
-- The app works only on the Mac it was built on. Sharing it with other people needs signing and notarization.
+- The downloaded app is signed with a Developer ID and notarized by Apple. An app you build yourself is not, so it is meant for the Mac that built it.
+- Conversions that Pandoc does (Markdown, HTML, notebooks and merged documents, for example) read only the files you choose. A picture or other content that a document links to, in another file or on the web, is left out, and the result says so. Pictures held inside a Word, OpenDocument or EPUB file are read as before.
+- **Remove** for the Fonts tools deletes `~/.venvs/converter` only when this version of the app or a later one created it. An older or hand-made folder stays, and you can delete it yourself.
+- Ogg files the app makes hold Opus sound.
+- A Java result is never named like `Hello (2).java`, because it would not compile. When `Hello.java` exists, the class is named `Hello2`.
 - Converting large video or images can take a lot of memory. The figures in the requirements are from small test files.
 - Progress shows a percentage for videos, audio, scanned PDFs, translated code parts and custom PDF sizes. A chain of several steps also shows a percentage, in which each finished step counts. Other conversions show a spinner.
 - Conversions run side by side: two to four at a time, depending on the processor cores (one for every three cores). Each FFmpeg run gets its share of the cores, so they do not fight over them. Other files wait in the queue.

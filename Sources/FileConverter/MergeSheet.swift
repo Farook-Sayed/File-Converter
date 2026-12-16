@@ -107,6 +107,14 @@ struct MergeSheet: View {
                 }
             }
             TextField("Name", text: $session.name)
+            if let folder = session.destination {
+                LabeledContent("Saved in") {
+                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(folder.path)
+                }
+            }
         }
         .formStyle(.columns)
         .disabled(!isSetup)

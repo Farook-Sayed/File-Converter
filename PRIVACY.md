@@ -24,6 +24,8 @@ The app makes no network requests of its own. It starts other programs when you 
 - **Downloading a code model.** The app runs `ollama pull`, which downloads the model from Ollama's registry.
 - **Opening a link.** "Get Homebrew" opens a web page in your browser.
 
+A document you convert can point at web addresses and at other files on your computer. Pandoc is run in its sandbox mode, so it does not follow them. Other converters, such as LibreOffice, ImageMagick and FFmpeg, follow their own rules, which this app does not restrict.
+
 ## Permissions
 
 - **Files.** The app opens the files you drop on it or choose, and writes into your output folder. On macOS it is not sandboxed, so that it can run the tools you installed.

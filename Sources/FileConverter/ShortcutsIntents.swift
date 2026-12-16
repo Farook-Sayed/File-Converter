@@ -37,10 +37,12 @@ struct ConvertFileIntent: AppIntent {
         }
 
         let detected = try FileDetector().detect(url: inputURL)
-        let wanted = format.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        guard let target = FormatCatalog.targets(for: detected)
-            .first(where: { $0.id == wanted || $0.fileExtension == wanted }) else {
-            throw IntentFailure("File Converter cannot convert \(file.filename) to \(format).")
+        let locator = ToolLocator()
+        let target: Route
+        do {
+            target = try FormatCatalog.route(for: detected, named: format, available: { locator.isAvailable($0) })
+        } catch {
+            throw IntentFailure(error.localizedDescription)
         }
 
         let output = work.appendingPathComponent("output", isDirectory: true)

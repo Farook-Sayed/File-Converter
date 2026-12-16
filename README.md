@@ -84,7 +84,7 @@ file  →  detect by content  →  plan a route  →  run each step  →  result
 
 - A Mac with Apple silicon, running macOS 14 or later. Built and tested on macOS 27.
 - [Homebrew](https://brew.sh), to install the optional tools.
-- Xcode, only if you build the app yourself.
+- Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), only if you build the app yourself.
 - About 6 GB of disk space, mostly for LibreOffice and the code model. 16 GB of memory is comfortable.
 
 ### Get started
@@ -125,6 +125,7 @@ The matrix converts each sample file to every format offered for it and checks e
 
 ### Known limits
 
+- Conversions that Pandoc does read only the files you choose. Pictures and other content that a Markdown or HTML document links to are left out, and the result says so. See [GUIDE.md](GUIDE.md), section 9.
 - Code over 256 KB is refused. Longer files are split at their top-level definitions, translated part by part and joined, so they take longer. Java output is one class named after the file, and it is checked with javac. A long Java class translated to another language becomes top-level functions and variables, so check how they fit together.
 - Translated code is checked for syntax. It is not tested for behaviour.
 - Archives are fully extracted to a temporary folder first. A very large archive needs that much free space.

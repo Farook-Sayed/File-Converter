@@ -36,7 +36,8 @@ final class RemovalTests: XCTestCase {
         XCTAssertFalse(code.typeScript)
         let fonts = ToolInstaller.removalPlan(for: feature("fonts", formulae: ["python@3.12"], extras: [.fontEnvironment]),
                                               brewFormulae: ["python@3.12"], brewCasks: [], downloadedModels: ["m"],
-                                              fontEnvironmentExists: true, typeScriptInstalled: true)
+                                              fontEnvironmentExists: true, typeScriptInstalled: true,
+                                              fontEnvironmentOwned: true)
         XCTAssertTrue(fonts.fontEnvironment)
         XCTAssertTrue(fonts.models.isEmpty, "the font group does not own the models")
         let missingEnvironment = ToolInstaller.removalPlan(for: feature("fonts", extras: [.fontEnvironment]), brewFormulae: [],
