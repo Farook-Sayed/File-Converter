@@ -454,10 +454,22 @@ public sealed partial class Converter
         // Without --standalone, Pandoc writes a fragment that is not a complete RTF or HTML file.
         if (to is "html" or "epub" or "rtf") args.Add("--standalone");
         args.Add(input.Path);
-        job.Log.Add("pandoc " + string.Join(' ', args));
-        var result = await ProcessRunner.RunAsync(tool, args, cancellation: job.Cancellation);
-        if (result.ExitCode != 0) throw ConversionException.ToolFailed("Pandoc", result.ExitCode, LastLines(result.StdErr));
+        await PandocAsync(job, tool, args);
         return RequireOutput(output, "Pandoc");
+    }
+
+    public const string LinkedContentNote = "Some pictures or other content could not be included. File Converter reads only the files you choose, so links to other files and web pages are not followed.";
+
+    /// <summary>Every Pandoc run goes through here. A document can point at other files on this PC and at web addresses, and
+    /// Pandoc would fetch them into the result. <c>--sandbox</c> lets it read only the files named in the arguments.
+    /// Content held inside the file itself, such as the pictures in a Word document, is not affected.</summary>
+    private async Task PandocAsync(Job job, string pandoc, IEnumerable<string> arguments)
+    {
+        string[] args = ["--sandbox", .. arguments];
+        job.Log.Add("pandoc " + string.Join(' ', args));
+        var result = await ProcessRunner.RunAsync(pandoc, args, cancellation: job.Cancellation);
+        if (result.ExitCode != 0) throw ConversionException.ToolFailed("Pandoc", result.ExitCode, LastLines(result.StdErr));
+        if (result.StdErr.Contains("Could not fetch resource") && !job.Notes.Contains(LinkedContentNote)) job.Notes.Add(LinkedContentNote);
     }
 
     private async Task<string> RunCalibreAsync(Job job, DetectedFile input, OutputFormat target, string workDir)

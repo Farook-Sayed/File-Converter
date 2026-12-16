@@ -90,5 +90,7 @@ The same code runs on macOS for development (`dotnet run --project src/Universal
 - The Windows runner on GitHub builds the app, runs its tests and starts it (`.github/workflows/windows.yml`). **It has not yet been run on a real Windows PC**, and the interactive parts of the app (drag and drop, the Adjust panel, the merge window) need that test.
 - The winget package ids and the Windows install folders were written from documentation and have not been run.
 - Code over 256 KB is refused. Longer files are split, translated part by part and joined.
+- Conversions that Pandoc does (Markdown, HTML, notebooks and merged documents, for example) read only the files you choose. Pictures and other content that a document links to are left out, and the result says so. Pictures held inside a Word, OpenDocument or EPUB file are read as before.
+- **Remove…** for the Fonts tools deletes `.venvs\converter` in your user folder only when the app created it. An older or hand-made folder stays, and you can delete it yourself.
 - Translated code is checked for syntax. It is not tested for behaviour.
 - Conversions run side by side: two to four at a time, depending on the processor cores (one for every three cores). Each FFmpeg run and each picture conversion gets its share of the cores, so they do not fight over them. Other files wait in the queue.

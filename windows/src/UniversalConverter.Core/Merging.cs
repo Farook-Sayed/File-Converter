@@ -249,7 +249,7 @@ public sealed partial class Converter
                 job.Cancellation.ThrowIfCancellationRequested();
                 job.Report($"Reading {i + 1} of {request.Inputs.Count}", (double)i / request.Inputs.Count);
                 var part = Path.Combine(work, $"part-{i}.md");
-                await ExecuteAsync(job, "Pandoc", pandoc, ["--from", names[i], "--to", "markdown", "--wrap=none", "-o", part, request.Inputs[i].Path]);
+                await PandocAsync(job, pandoc, ["--from", names[i], "--to", "markdown", "--wrap=none", "-o", part, request.Inputs[i].Path]);
                 sources.Add(part);
             }
             job.Notes.Add("The files were different kinds, so they were joined as Markdown. Some layout may be lost.");
@@ -259,7 +259,7 @@ public sealed partial class Converter
         if (to is "html" or "epub" or "rtf") arguments.Add("--standalone");
         arguments.AddRange(sources);
         job.Report("Joining");
-        await ExecuteAsync(job, "Pandoc", pandoc, arguments);
+        await PandocAsync(job, pandoc, arguments);
         return RequireOutput(output, "Pandoc");
     }
 }

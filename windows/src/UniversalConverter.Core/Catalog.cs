@@ -72,7 +72,7 @@ public static class FormatCatalog
 
     // MARK: Target groups
 
-    private static readonly string[] VideoTargets = ["mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "3gp", "gif", "mp3", "wav"];
+    private static readonly string[] VideoTargets = ["mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "3gp", "gif", "mp3", "wav", "flac", "m4a", "ogg"];
     private static readonly string[] AudioTargets = ["mp3", "wav", "flac", "m4a", "ogg"];
     private static readonly string[] RasterTargets = ["png", "jpg", "webp", "gif", "bmp", "tiff", "avif", "pdf"];
     private static readonly string[] VectorTargets = ["png", "jpg", "pdf"];

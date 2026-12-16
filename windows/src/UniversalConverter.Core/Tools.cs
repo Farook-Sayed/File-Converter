@@ -170,6 +170,20 @@ public sealed class ToolFeature
         ? Path.Combine(FontEnvironment, "Scripts", "python.exe")
         : Path.Combine(FontEnvironment, "bin", "python");
 
+    /// <summary>Left inside the font environment when this app creates it. Without it the folder may be someone's own work,
+    /// so it is never deleted.</summary>
+    public const string FontEnvironmentMarker = ".created-by-file-converter";
+
+    public static bool OwnsFontEnvironment(string environment) => File.Exists(Path.Combine(environment, FontEnvironmentMarker));
+
+    /// <summary>Marks the folder as this app's own, but only when there was nothing in it before. Called before it is filled.</summary>
+    public static void ClaimFontEnvironment(string environment)
+    {
+        if (Directory.Exists(environment) && Directory.EnumerateFileSystemEntries(environment).Any()) return;
+        Directory.CreateDirectory(environment);
+        File.WriteAllBytes(Path.Combine(environment, FontEnvironmentMarker), []);
+    }
+
     public static readonly IReadOnlyList<ToolFeature> All =
     [
         new() { Id = "video", Title = "Video, audio and subtitles", Size = "About 100 MB", Packages = ["Gyan.FFmpeg"],
@@ -281,7 +295,10 @@ public static class ToolInstaller
     {
         var python = tools.Locate("python3.12", "python3", "python") ?? throw ConversionException.ToolNotFound("Python 3.12");
         if (!File.Exists(ToolFeature.FontEnvironmentPython))
+        {
+            ToolFeature.ClaimFontEnvironment(ToolFeature.FontEnvironment);
             await RunAsync(python, ["-m", "venv", ToolFeature.FontEnvironment], "Python", log, cancellation);
+        }
         await RunAsync(ToolFeature.FontEnvironmentPython, ["-m", "pip", "install", "fonttools", "brotli"], "pip", log, cancellation);
     }
 

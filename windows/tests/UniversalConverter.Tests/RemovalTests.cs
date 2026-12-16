@@ -28,7 +28,7 @@ public class RemovalTests
         Assert.Equal(["qwen2.5-coder:7b"], code.Models);
         Assert.False(code.FontEnvironment);
         Assert.False(code.TypeScript);
-        var fonts = ToolRemoval.Plan(Feature("fonts", ["Python.Python.3.12"], [ToolFeature.Extra.FontEnvironment]), new HashSet<string> { "Python.Python.3.12" }, ["m"], true, true);
+        var fonts = ToolRemoval.Plan(Feature("fonts", ["Python.Python.3.12"], [ToolFeature.Extra.FontEnvironment]), new HashSet<string> { "Python.Python.3.12" }, ["m"], true, true, fontEnvironmentOwned: true);
         Assert.True(fonts.FontEnvironment);
         Assert.Empty(fonts.Models);
         Assert.True(ToolRemoval.Plan(Feature("fonts", [], [ToolFeature.Extra.FontEnvironment]), new HashSet<string>(), [], false, false).IsEmpty);
@@ -89,6 +89,20 @@ public class RemovalTests
         await settings.RemoveAsync(row);
         Assert.False(removed);
         Assert.Contains("not installed by winget", settings.Message);
+    }
+
+    [SkippableFact]
+    public async Task AKeptFontFolderIsNamedWhenNothingElseCanBeRemoved()
+    {
+        var (settings, row) = Installed();
+        bool removed = false;
+        settings.PlanOverride = _ => Task.FromResult(new RemovalPlan { UnownedFontEnvironment = "the-font-folder" });
+        settings.UninstallOverride = (_, _, _) => { removed = true; return Task.CompletedTask; };
+        settings.Confirm = (_, _) => Task.FromResult(true);
+        await settings.RemoveAsync(row);
+        Assert.False(removed);
+        Assert.Contains("cannot tell that it created the-font-folder", settings.Message);
+        Assert.DoesNotContain("winget", settings.Message);
     }
 
     [SkippableFact]
